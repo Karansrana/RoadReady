@@ -1,0 +1,16 @@
+date,miles,trip_type,condition
+2026-01-03,180,highway,normal
+2026-01-05,65,city,normal
+2026-01-07,40,city,aggressive
+2026-01-09,150,mixed,normal
+2026-01-12,95,city,wet_rough
+2026-01-14,110,mixed,towing_mountain
+2026-02-02,175,highway,normal
+2026-02-05,55,city,normal
+2026-02-09,85,mixed,normal
+2026-02-13,120,highway,normal
+2026-03-01,45,city,aggressive
+2026-03-07,100,mixed,wet_rough
+2026-03-12,210,highway,normal
+2026-03-18,70,city,normal
+2026-04-01,130,mixed,towing_mountain
