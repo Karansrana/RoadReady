@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 import math
-from typing import List, Dict
+from copy import deepcopy
+from typing import Dict, List, Optional
 
 
 @dataclass
@@ -44,30 +45,89 @@ CONDITION_MULTIPLIERS = {
 }
 
 
-def calculate_severity_multiplier(trip: TripLog, component: str) -> float:
+@dataclass
+class WearModelConfig:
+    component_baselines_miles: Dict[str, float] = field(
+        default_factory=lambda: COMPONENT_BASELINES_MILES.copy()
+    )
+    trip_multipliers: Dict[str, Dict[str, float]] = field(
+        default_factory=lambda: deepcopy(TRIP_MULTIPLIERS)
+    )
+    condition_multipliers: Dict[str, Dict[str, float]] = field(
+        default_factory=lambda: deepcopy(CONDITION_MULTIPLIERS)
+    )
+
+    def __post_init__(self) -> None:
+        validate_wear_model_config(self)
+
+
+def validate_wear_model_config(config: WearModelConfig) -> None:
+    components = set(COMPONENT_BASELINES_MILES)
+    if set(config.component_baselines_miles) != components:
+        raise ValueError("Model config must define baselines for oil, brakes, and tires.")
+
+    for component, baseline in config.component_baselines_miles.items():
+        if not math.isfinite(baseline) or baseline <= 0:
+            raise ValueError(f"{component} baseline must be a positive finite number.")
+
+    for name, multipliers, expected_labels in (
+        ("Trip", config.trip_multipliers, set(TRIP_MULTIPLIERS)),
+        ("Condition", config.condition_multipliers, set(CONDITION_MULTIPLIERS)),
+    ):
+        if set(multipliers) != expected_labels:
+            raise ValueError(f"{name} multipliers must define every supported option.")
+        for label, component_values in multipliers.items():
+            if set(component_values) != components:
+                raise ValueError(
+                    f"{name} multipliers for {label} must define oil, brakes, and tires."
+                )
+            for component, multiplier in component_values.items():
+                if not math.isfinite(multiplier) or multiplier <= 0:
+                    raise ValueError(
+                        f"{name} multiplier for {label}/{component} "
+                        "must be a positive finite number."
+                    )
+
+
+def calculate_severity_multiplier(
+    trip: TripLog,
+    component: str,
+    config: Optional[WearModelConfig] = None,
+) -> float:
+    config = config or WearModelConfig()
     trip_key = trip.trip_type.lower().strip()
     cond_key = trip.condition.lower().strip()
 
-    trip_mult = TRIP_MULTIPLIERS.get(trip_key, TRIP_MULTIPLIERS["mixed"])[component]
-    cond_mult = CONDITION_MULTIPLIERS.get(cond_key, CONDITION_MULTIPLIERS["normal"])[component]
+    trip_mult = config.trip_multipliers.get(
+        trip_key, config.trip_multipliers["mixed"]
+    )[component]
+    cond_mult = config.condition_multipliers.get(
+        cond_key, config.condition_multipliers["normal"]
+    )[component]
 
     # Combined multiplier clamped to a sane range
     return round(max(0.4, min(3.0, trip_mult * cond_mult)), 3)
 
 
-def apply_trip(state: VehicleHealthState, trip: TripLog) -> VehicleHealthState:
+def apply_trip(
+    state: VehicleHealthState,
+    trip: TripLog,
+    config: Optional[WearModelConfig] = None,
+) -> VehicleHealthState:
     if not isinstance(trip.miles, (int, float)) or not math.isfinite(trip.miles):
         raise ValueError("Trip miles must be a finite number.")
     if trip.miles < 0:
         raise ValueError("Trip miles cannot be negative.")
+    config = config or WearModelConfig()
+    validate_wear_model_config(config)
 
-    oil_mult = calculate_severity_multiplier(trip, "oil")
-    brake_mult = calculate_severity_multiplier(trip, "brakes")
-    tire_mult = calculate_severity_multiplier(trip, "tires")
+    oil_mult = calculate_severity_multiplier(trip, "oil", config)
+    brake_mult = calculate_severity_multiplier(trip, "brakes", config)
+    tire_mult = calculate_severity_multiplier(trip, "tires", config)
 
-    oil_drop = (trip.miles * oil_mult / COMPONENT_BASELINES_MILES["oil"]) * 100.0
-    brake_drop = (trip.miles * brake_mult / COMPONENT_BASELINES_MILES["brakes"]) * 100.0
-    tire_drop = (trip.miles * tire_mult / COMPONENT_BASELINES_MILES["tires"]) * 100.0
+    oil_drop = (trip.miles * oil_mult / config.component_baselines_miles["oil"]) * 100.0
+    brake_drop = (trip.miles * brake_mult / config.component_baselines_miles["brakes"]) * 100.0
+    tire_drop = (trip.miles * tire_mult / config.component_baselines_miles["tires"]) * 100.0
 
     state.oil_life_pct = max(0.0, round(state.oil_life_pct - oil_drop, 2))
     state.brake_pad_pct = max(0.0, round(state.brake_pad_pct - brake_drop, 2))
@@ -91,10 +151,16 @@ def apply_trip(state: VehicleHealthState, trip: TripLog) -> VehicleHealthState:
     return state
 
 
-def simulate_trips(trips: List[TripLog], initial_state: VehicleHealthState = None) -> VehicleHealthState:
+def simulate_trips(
+    trips: List[TripLog],
+    initial_state: Optional[VehicleHealthState] = None,
+    config: Optional[WearModelConfig] = None,
+) -> VehicleHealthState:
     state = initial_state or VehicleHealthState()
+    config = config or WearModelConfig()
+    validate_wear_model_config(config)
     for trip in trips:
-        apply_trip(state, trip)
+        apply_trip(state, trip, config)
     return state
 
 

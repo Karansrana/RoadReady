@@ -7,12 +7,12 @@ A Python and Streamlit project that estimates real-time wear for engine oil, bra
 - Severity-weighted wear calculations for city, highway, and mixed trips
 - Separate multipliers for normal, aggressive, towing/mountain, and wet/rough driving
 - Engine oil, brake pad, and tire health percentages
-- CSV upload and manual trip entry
+- Simple mode for quick trip logging, with Advanced mode for CSV import/export, editable trip history, and model tuning
+- Browser-local preference for remembering whether Advanced mode is enabled
 - Smart maintenance advisory cards
 - Component health trend chart with bounded 1,000-, 2,500-, and 5,000-mile views
 - Groq-powered, session-only AI chat about dashboard estimates and general maintenance
 - Optional one-time AI summary
-- Downloadable current trip log
 
 ## How It Works
 
@@ -30,6 +30,8 @@ Combined severity is the trip-type multiplier multiplied by the driving-conditio
 
 These estimates are illustrative rather than manufacturer specifications. Always follow the vehicle manufacturer's maintenance schedule.
 
+Advanced mode lets experienced users change component baselines and trip/condition multipliers. Those custom assumptions feed both the dashboard calculations and AI context; they are still estimates, not manufacturer guidance.
+
 ## Run Locally
 
 Requires Python 3.10 or newer.
@@ -39,7 +41,9 @@ py -3 -m pip install -r requirements.txt
 py -3 -m streamlit run app.py
 ```
 
-Open the local URL printed by Streamlit. Use `sample_trips.csv` to try the CSV uploader.
+Open the local URL printed by Streamlit. The app starts in Simple mode with an empty trip history. Log a trip by entering its date and miles; Simple mode assumes mixed driving and normal conditions. Turn on Advanced mode in the sidebar for the detailed controls below.
+
+Advanced mode provides CSV import/export, an editable trip table, detailed trip type and driving-condition entry, and adjustable wear-model assumptions. The mode preference is stored in a browser cookie on that device; trip data itself remains in the current Streamlit session. Use `sample_trips.csv` with Advanced mode's CSV importer or load its sample data from the sidebar.
 
 CSV columns:
 

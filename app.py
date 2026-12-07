@@ -1,16 +1,22 @@
 import hashlib
 import json
+from datetime import date
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 from groq import GroqError, RateLimitError
 from streamlit.errors import StreamlitSecretNotFoundError
+from streamlit_cookies_controller import CookieController
 
 from ai_summary import generate_chat_response, generate_maintenance_summary
 from wear_model import (
+    COMPONENT_BASELINES_MILES,
+    CONDITION_MULTIPLIERS,
+    TRIP_MULTIPLIERS,
     TripLog,
     VehicleHealthState,
+    WearModelConfig,
     simulate_trips,
 )
 
@@ -45,13 +51,55 @@ def get_default_sample_df() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def get_empty_trip_df() -> pd.DataFrame:
+    return pd.DataFrame({
+        "date": pd.Series(dtype="str"),
+        "miles": pd.Series(dtype="float64"),
+        "trip_type": pd.Series(dtype="str"),
+        "condition": pd.Series(dtype="str"),
+    })
+
+
+def validate_trip_df(trip_df: pd.DataFrame) -> tuple[pd.DataFrame | None, str | None]:
+    required_cols = ["date", "miles", "trip_type", "condition"]
+    missing_cols = set(required_cols) - set(trip_df.columns)
+    if missing_cols:
+        return None, f"Trip data is missing columns: {', '.join(sorted(missing_cols))}"
+
+    clean_df = trip_df[required_cols].copy()
+    clean_df["date"] = pd.to_datetime(clean_df["date"], errors="coerce")
+    if clean_df["date"].isna().any():
+        return None, "Every trip must have a valid date."
+
+    clean_df["miles"] = pd.to_numeric(clean_df["miles"], errors="coerce")
+    if (
+        clean_df["miles"].isna().any()
+        or not clean_df["miles"].map(lambda miles: float("-inf") < miles < float("inf")).all()
+        or (clean_df["miles"] < 0).any()
+    ):
+        return None, "Trip miles must be finite, non-negative numbers."
+
+    clean_df["trip_type"] = clean_df["trip_type"].fillna("").astype(str).str.strip().str.lower()
+    clean_df["condition"] = clean_df["condition"].fillna("").astype(str).str.strip().str.lower()
+    valid_trip_types = set(TRIP_MULTIPLIERS)
+    valid_conditions = set(CONDITION_MULTIPLIERS)
+    if not clean_df["trip_type"].isin(valid_trip_types).all():
+        return None, f"Trip type must be one of: {', '.join(sorted(valid_trip_types))}."
+    if not clean_df["condition"].isin(valid_conditions).all():
+        return None, f"Condition must be one of: {', '.join(sorted(valid_conditions))}."
+
+    clean_df["date"] = clean_df["date"].dt.strftime("%Y-%m-%d")
+    clean_df["miles"] = clean_df["miles"].astype(float)
+    return clean_df, None
+
+
 def build_advisory_cards(df: pd.DataFrame, state: VehicleHealthState) -> list[dict]:
     cards = []
     if df.empty:
         return [{
             "level": "info",
             "title": "No Trip Data Loaded",
-            "body": "Upload a trip CSV or log a trip in the sidebar to generate personalized maintenance advice."
+            "body": "Log your first trip in the sidebar to see your vehicle wear estimates."
         }]
 
     city_share = (df["trip_type"].str.lower() == "city").mean()
@@ -127,99 +175,271 @@ def get_groq_api_key() -> str | None:
 st.title("Dynamic Vehicle Component Wear Model")
 st.caption("Real-time component health, severity-weighted driving logs, smart advice, and 5,000-mile wear trends.")
 
+preference_cookies = CookieController(key="roadready_preferences")
+if "advanced_mode" not in st.session_state:
+    saved_mode = st.context.cookies.get("roadready_mode")
+    if saved_mode not in {"simple", "advanced"}:
+        saved_mode = preference_cookies.get("roadready_mode")
+    st.session_state.advanced_mode = saved_mode == "advanced"
 if "trips_df" not in st.session_state:
-    st.session_state.trips_df = get_default_sample_df()
+    st.session_state.trips_df = get_empty_trip_df()
+if "trip_editor_revision" not in st.session_state:
+    st.session_state.trip_editor_revision = 0
 
-# --- Sidebar: Data Input & Manual Trip Entry ---
+
+def persist_mode_preference() -> None:
+    selected_mode = "advanced" if st.session_state.advanced_mode else "simple"
+    preference_cookies.set(
+        "roadready_mode",
+        selected_mode,
+        max_age=60 * 60 * 24 * 365,
+    )
+
+
+model_config = WearModelConfig()
+
+# --- Sidebar: Simple trip logging and optional advanced controls ---
 with st.sidebar:
-    st.header("1. Load or Log Trips")
-    uploaded = st.file_uploader("Upload Trip Log CSV", type=["csv"])
-    if uploaded is not None:
-        try:
-            loaded = pd.read_csv(uploaded)
-            required_cols = {"date", "miles", "trip_type", "condition"}
-            if required_cols.issubset(set(loaded.columns)):
-                st.session_state.trips_df = loaded[list(required_cols)].copy()
-                st.success(f"Loaded {len(loaded)} trips.")
-            else:
-                st.error(f"CSV must include columns: {', '.join(sorted(required_cols))}")
-        except Exception as exc:
-            st.error(f"Could not parse CSV: {exc}")
+    st.toggle(
+        "Advanced mode",
+        key="advanced_mode",
+        on_change=persist_mode_preference,
+        help="Show CSV tools, an editable trip log, and detailed wear-model settings.",
+    )
+    advanced_mode = st.session_state.advanced_mode
+    st.header("Log a Trip")
 
-    st.divider()
-    st.subheader("Add a Single Trip")
+    if advanced_mode:
+        uploaded = st.file_uploader("Import Trip Log CSV", type=["csv"])
+        if uploaded is not None:
+            upload_hash = hashlib.sha256(uploaded.getvalue()).hexdigest()
+            if upload_hash != st.session_state.get("last_imported_csv_hash"):
+                try:
+                    loaded = pd.read_csv(uploaded)
+                except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError, ValueError) as exc:
+                    st.error(f"Could not read the CSV: {exc}")
+                else:
+                    clean_df, validation_error = validate_trip_df(loaded)
+                    if validation_error:
+                        st.error(f"Could not import the CSV: {validation_error}")
+                    else:
+                        st.session_state.trips_df = clean_df
+                        st.session_state.last_imported_csv_hash = upload_hash
+                        st.session_state.trip_editor_revision += 1
+                        st.success(f"Imported {len(clean_df)} trips.")
+        else:
+            st.session_state.last_imported_csv_hash = None
+
     with st.form("add_trip_form", clear_on_submit=True):
-        t_date = st.text_input("Date (YYYY-MM-DD)", value="2026-12-01")
-        t_miles = st.number_input("Miles Driven", min_value=0.1, max_value=2000.0, value=35.0, step=5.0)
-        t_type = st.selectbox("Trip Type", ["city", "highway", "mixed"])
-        t_cond = st.selectbox("Driving Condition", ["normal", "aggressive", "towing_mountain", "wet_rough"])
-        submitted = st.form_submit_button("Append Trip")
+        trip_date = st.date_input("Date", value=date.today())
+        trip_miles = st.number_input(
+            "Miles driven",
+            min_value=0.1,
+            max_value=2000.0,
+            value=35.0,
+            step=5.0,
+        )
+        if advanced_mode:
+            trip_type = st.selectbox(
+                "Trip type",
+                ["mixed", "city", "highway"],
+                index=0,
+            )
+            condition = st.selectbox(
+                "Driving condition",
+                ["normal", "aggressive", "towing_mountain", "wet_rough"],
+                index=0,
+            )
+        submitted = st.form_submit_button("Add trip")
         if submitted:
             new_row = pd.DataFrame([{
-                "date": t_date,
-                "miles": float(t_miles),
-                "trip_type": t_type,
-                "condition": t_cond,
+                "date": trip_date.isoformat(),
+                "miles": float(trip_miles),
+                "trip_type": trip_type if advanced_mode else "mixed",
+                "condition": condition if advanced_mode else "normal",
             }])
-            st.session_state.trips_df = pd.concat([st.session_state.trips_df, new_row], ignore_index=True)
+            st.session_state.trips_df = pd.concat(
+                [st.session_state.trips_df, new_row],
+                ignore_index=True,
+            )
+            st.session_state.trip_editor_revision += 1
             st.rerun()
 
-    if st.button("Reset to Sample Data"):
-        st.session_state.trips_df = get_default_sample_df()
-        st.rerun()
-
-    if st.button("Start with No Trips", type="secondary"):
-        st.session_state.trips_df = pd.DataFrame(
-            columns=["date", "miles", "trip_type", "condition"]
-        )
-        st.rerun()
-
-    st.divider()
-    st.subheader("Optional Vehicle Profile")
-    st.caption("No VIN needed. This helps the assistant search for relevant information.")
-    if "vehicle_profile" not in st.session_state:
-        st.session_state.vehicle_profile = {}
-    with st.form("vehicle_profile_form"):
-        vehicle_year = st.text_input(
-            "Year",
-            value=st.session_state.vehicle_profile.get("year", ""),
-            max_chars=4,
-            placeholder="e.g. 2020",
-        )
-        vehicle_make = st.text_input(
-            "Make",
-            value=st.session_state.vehicle_profile.get("make", ""),
-            max_chars=40,
-            placeholder="e.g. BMW",
-        )
-        vehicle_model = st.text_input(
-            "Model",
-            value=st.session_state.vehicle_profile.get("model", ""),
-            max_chars=60,
-            placeholder="e.g. X5",
-        )
-        vehicle_trim = st.text_input(
-            "Trim (optional)",
-            value=st.session_state.vehicle_profile.get("trim", ""),
-            max_chars=60,
-            placeholder="e.g. sDrive40i",
-        )
-        if st.form_submit_button("Save Vehicle Profile"):
-            st.session_state.vehicle_profile = {
-                key: value.strip()
-                for key, value in {
-                    "year": vehicle_year,
-                    "make": vehicle_make,
-                    "model": vehicle_model,
-                    "trim": vehicle_trim,
-                }.items()
-                if value.strip()
+    if advanced_mode:
+        with st.expander("Wear-model settings"):
+            st.caption(
+                "Adjust these illustrative baselines and multipliers to explore "
+                "different assumptions. They are not manufacturer specifications."
+            )
+            baseline_values = {
+                "oil": st.number_input(
+                    "Oil baseline (miles)",
+                    min_value=500.0,
+                    max_value=50000.0,
+                    value=float(COMPONENT_BASELINES_MILES["oil"]),
+                    step=500.0,
+                ),
+                "brakes": st.number_input(
+                    "Brake baseline (miles)",
+                    min_value=5000.0,
+                    max_value=200000.0,
+                    value=float(COMPONENT_BASELINES_MILES["brakes"]),
+                    step=1000.0,
+                ),
+                "tires": st.number_input(
+                    "Tire baseline (miles)",
+                    min_value=5000.0,
+                    max_value=200000.0,
+                    value=float(COMPONENT_BASELINES_MILES["tires"]),
+                    step=1000.0,
+                ),
             }
+            trip_multiplier_df = st.data_editor(
+                pd.DataFrame(TRIP_MULTIPLIERS).T,
+                key="custom_trip_multipliers",
+                column_config={
+                    component: st.column_config.NumberColumn(
+                        component.title(),
+                        min_value=0.1,
+                        max_value=3.0,
+                        step=0.05,
+                        format="%.2f",
+                    )
+                    for component in COMPONENT_BASELINES_MILES
+                },
+                disabled=False,
+                num_rows="fixed",
+                hide_index=False,
+                width="stretch",
+            )
+            condition_multiplier_df = st.data_editor(
+                pd.DataFrame(CONDITION_MULTIPLIERS).T,
+                key="custom_condition_multipliers",
+                column_config={
+                    component: st.column_config.NumberColumn(
+                        component.title(),
+                        min_value=0.1,
+                        max_value=3.0,
+                        step=0.05,
+                        format="%.2f",
+                    )
+                    for component in COMPONENT_BASELINES_MILES
+                },
+                disabled=False,
+                num_rows="fixed",
+                hide_index=False,
+                width="stretch",
+            )
+            try:
+                model_config = WearModelConfig(
+                    component_baselines_miles=baseline_values,
+                    trip_multipliers={
+                        label: {
+                            component: float(row[component])
+                            for component in COMPONENT_BASELINES_MILES
+                        }
+                        for label, row in trip_multiplier_df.iterrows()
+                    },
+                    condition_multipliers={
+                        label: {
+                            component: float(row[component])
+                            for component in COMPONENT_BASELINES_MILES
+                        }
+                        for label, row in condition_multiplier_df.iterrows()
+                    },
+                )
+            except (TypeError, ValueError) as exc:
+                st.error(f"Invalid wear-model settings: {exc}")
+                st.stop()
+
+        if st.button("Reset to Sample Data"):
+            st.session_state.trips_df = get_default_sample_df()
+            st.session_state.trip_editor_revision += 1
             st.rerun()
+
+        if st.button("Clear All Trips", type="secondary"):
+            st.session_state.trips_df = get_empty_trip_df()
+            st.session_state.trip_editor_revision += 1
+            st.rerun()
+
+    with st.expander("Vehicle profile (optional)"):
+        st.caption("No VIN needed. This helps the assistant search for relevant information.")
+        if "vehicle_profile" not in st.session_state:
+            st.session_state.vehicle_profile = {}
+        with st.form("vehicle_profile_form"):
+            vehicle_year = st.text_input(
+                "Year",
+                value=st.session_state.vehicle_profile.get("year", ""),
+                max_chars=4,
+                placeholder="e.g. 2020",
+            )
+            vehicle_make = st.text_input(
+                "Make",
+                value=st.session_state.vehicle_profile.get("make", ""),
+                max_chars=40,
+                placeholder="e.g. BMW",
+            )
+            vehicle_model = st.text_input(
+                "Model",
+                value=st.session_state.vehicle_profile.get("model", ""),
+                max_chars=60,
+                placeholder="e.g. X5",
+            )
+            vehicle_trim = st.text_input(
+                "Trim (optional)",
+                value=st.session_state.vehicle_profile.get("trim", ""),
+                max_chars=60,
+                placeholder="e.g. sDrive40i",
+            )
+            if st.form_submit_button("Save Vehicle Profile"):
+                st.session_state.vehicle_profile = {
+                    key: value.strip()
+                    for key, value in {
+                        "year": vehicle_year,
+                        "make": vehicle_make,
+                        "model": vehicle_model,
+                        "trim": vehicle_trim,
+                    }.items()
+                    if value.strip()
+                }
+                st.rerun()
+
+if advanced_mode:
+    st.subheader("Editable Trip Log")
+    trip_editor_data = st.session_state.trips_df.copy()
+    trip_editor_data["date"] = pd.to_datetime(trip_editor_data["date"], errors="coerce")
+    edited_trip_df = st.data_editor(
+        trip_editor_data,
+        key=f"trip_log_editor_{st.session_state.trip_editor_revision}",
+        column_config={
+            "date": st.column_config.DateColumn("Date", format="YYYY-MM-DD"),
+            "miles": st.column_config.NumberColumn(
+                "Miles",
+                min_value=0.0,
+                max_value=1000000.0,
+                step=1.0,
+            ),
+            "trip_type": st.column_config.SelectboxColumn(
+                "Trip type",
+                options=sorted(TRIP_MULTIPLIERS),
+            ),
+            "condition": st.column_config.SelectboxColumn(
+                "Condition",
+                options=sorted(CONDITION_MULTIPLIERS),
+            ),
+        },
+        num_rows="dynamic",
+        hide_index=True,
+        width="stretch",
+    )
+    clean_trip_df, trip_validation_error = validate_trip_df(edited_trip_df)
+    if trip_validation_error:
+        st.error(f"Trip log is invalid: {trip_validation_error}")
+        st.stop()
+    st.session_state.trips_df = clean_trip_df
 
 # --- Run Wear Simulation ---
 df = st.session_state.trips_df.copy()
-df["miles"] = pd.to_numeric(df["miles"], errors="coerce").fillna(0.0)
 
 trip_objs = [
     TripLog(
@@ -231,7 +451,7 @@ trip_objs = [
     for _, row in df.iterrows()
 ]
 
-state = simulate_trips(trip_objs)
+state = simulate_trips(trip_objs, config=model_config)
 
 # --- Top KPI Row ---
 col1, col2, col3, col4 = st.columns(4)
@@ -337,6 +557,11 @@ summary_context = {
     "trips_logged": len(df),
     "actual_miles": state.total_actual_miles,
     "effective_wear_miles": state.total_effective_miles,
+    "wear_model_assumptions": {
+        "component_baselines_miles": model_config.component_baselines_miles,
+        "trip_type_multipliers": model_config.trip_multipliers,
+        "driving_condition_multipliers": model_config.condition_multipliers,
+    },
     "component_health_percent": {
         "engine_oil": state.oil_life_pct,
         "brake_pads": state.brake_pad_pct,
@@ -482,12 +707,17 @@ with st.expander("Generate a one-time AI summary"):
 
 st.divider()
 
-# --- Trip Log Table & CSV Download ---
-st.subheader("Logged Trips")
-st.dataframe(df, use_container_width=True, hide_index=True)
-st.download_button(
-    label="Download Current Trip Log CSV",
-    data=df.to_csv(index=False).encode("utf-8"),
-    file_name="vehicle_trips.csv",
-    mime="text/csv",
-)
+# --- Trip History ---
+if advanced_mode:
+    st.download_button(
+        label="Export Trip Log CSV",
+        data=df.to_csv(index=False).encode("utf-8"),
+        file_name="vehicle_trips.csv",
+        mime="text/csv",
+    )
+else:
+    st.subheader("Recent Trips")
+    if df.empty:
+        st.info("Your trip history will appear here after you log a drive.")
+    else:
+        st.dataframe(df.tail(5), use_container_width=True, hide_index=True)
