@@ -3,7 +3,7 @@ from typing import Any
 
 from groq import Groq
 
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "openai/gpt-oss-20b"
 
 
 def generate_maintenance_summary(api_key: str, context: dict[str, Any]) -> str:
