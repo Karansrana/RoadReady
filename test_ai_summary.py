@@ -14,7 +14,7 @@ def test_generate_summary_sends_context_and_returns_text(monkeypatch):
         def create(**kwargs):
             captured["request"] = kwargs
             message = SimpleNamespace(content="  Summary text.  ")
-            choice = SimpleNamespace(message=message)
+            choice = SimpleNamespace(message=message, finish_reason="stop")
             return SimpleNamespace(choices=[choice])
 
         return SimpleNamespace(
@@ -42,7 +42,7 @@ def test_generate_summary_rejects_empty_key():
 def test_generate_summary_rejects_empty_response(monkeypatch):
     def fake_groq(*, api_key):
         message = SimpleNamespace(content=" ", executed_tools=None)
-        choice = SimpleNamespace(message=message)
+        choice = SimpleNamespace(message=message, finish_reason="stop")
         return SimpleNamespace(
             chat=SimpleNamespace(
                 completions=SimpleNamespace(
@@ -77,7 +77,7 @@ def test_generate_chat_response_sends_context_and_recent_history(monkeypatch):
                     ),
                 ],
             )
-            choice = SimpleNamespace(message=message)
+            choice = SimpleNamespace(message=message, finish_reason="stop")
             return SimpleNamespace(choices=[choice])
 
         return SimpleNamespace(
@@ -112,6 +112,7 @@ def test_generate_chat_response_sends_context_and_recent_history(monkeypatch):
     assert messages[-8]["content"] == "Earlier question 2"
     assert captured["request"]["tools"] == [{"type": "browser_search"}]
     assert captured["request"]["tool_choice"] == "auto"
+    assert captured["request"]["max_completion_tokens"] == 2048
     assert all("sources" not in message for message in messages)
 
 
@@ -139,7 +140,7 @@ def test_generate_chat_response_deduplicates_and_filters_sources(monkeypatch):
                 ),
             ],
         )
-        choice = SimpleNamespace(message=message)
+        choice = SimpleNamespace(message=message, finish_reason="stop")
         return SimpleNamespace(
             chat=SimpleNamespace(
                 completions=SimpleNamespace(
@@ -179,7 +180,7 @@ def test_generate_chat_response_rejects_invalid_input(api_key, conversation, err
 def test_generate_chat_response_rejects_empty_response(monkeypatch):
     def fake_groq(*, api_key):
         message = SimpleNamespace(content=" ", executed_tools=None)
-        choice = SimpleNamespace(message=message)
+        choice = SimpleNamespace(message=message, finish_reason="stop")
         return SimpleNamespace(
             chat=SimpleNamespace(
                 completions=SimpleNamespace(
@@ -196,3 +197,42 @@ def test_generate_chat_response_rejects_empty_response(monkeypatch):
             {},
             [{"role": "user", "content": "What does tire health mean?"}],
         )
+
+
+def test_generate_chat_response_handles_search_that_reaches_token_limit(monkeypatch):
+    def fake_groq(*, api_key):
+        message = SimpleNamespace(
+            content="",
+            executed_tools=[
+                SimpleNamespace(
+                    browser_results=[
+                        SimpleNamespace(
+                            title="Search result",
+                            url="https://example.com/result",
+                        ),
+                    ],
+                    search_results=None,
+                ),
+            ],
+        )
+        choice = SimpleNamespace(message=message, finish_reason="length")
+        return SimpleNamespace(
+            chat=SimpleNamespace(
+                completions=SimpleNamespace(
+                    create=lambda **kwargs: SimpleNamespace(choices=[choice]),
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(ai_summary, "Groq", fake_groq)
+
+    response = ai_summary.generate_chat_response(
+        "test-key",
+        {},
+        [{"role": "user", "content": "What are some reported issues?"}],
+    )
+
+    assert "reached its response limit" in response["answer"]
+    assert response["sources"] == [
+        {"title": "Search result", "url": "https://example.com/result"},
+    ]

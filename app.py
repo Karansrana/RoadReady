@@ -4,7 +4,7 @@ import json
 import altair as alt
 import pandas as pd
 import streamlit as st
-from groq import GroqError
+from groq import GroqError, RateLimitError
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from ai_summary import generate_chat_response, generate_maintenance_summary
@@ -439,6 +439,11 @@ if chat_prompt and groq_api_key:
                         "sources": chat_response["sources"],
                     },
                 ]
+            except RateLimitError:
+                st.error(
+                    "Groq's current usage limit has been reached. "
+                    "Try again later or check your Groq account limits."
+                )
             except (GroqError, RuntimeError, ValueError) as exc:
                 st.error(f"Could not get an AI response: {exc}")
 
@@ -463,6 +468,11 @@ with st.expander("Generate a one-time AI summary"):
                     "fingerprint": summary_fingerprint,
                     "text": generate_maintenance_summary(groq_api_key, summary_context),
                 }
+            except RateLimitError:
+                st.error(
+                    "Groq's current usage limit has been reached. "
+                    "Try again later or check your Groq account limits."
+                )
             except (GroqError, RuntimeError, ValueError) as exc:
                 st.error(f"Could not generate the summary: {exc}")
 

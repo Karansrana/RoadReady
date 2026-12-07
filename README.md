@@ -57,7 +57,7 @@ The app includes an AI chat assistant for questions about the current dashboard 
 
 The assistant uses aggregate trip patterns, component estimates, existing advisories, and the optional vehicle profile as context; it does not send the full trip CSV. Chat history lasts only for the current Streamlit session and is cleared if the dashboard context changes. Only recent conversation messages are sent to Groq with each question. The assistant is informational, not a diagnosis.
 
-Suggested questions are shown in the app. A one-time AI summary is also available in an expander. Browser search and AI use are subject to Groq's current availability, usage limits, and terms.
+Suggested questions are shown in the app. A one-time AI summary is also available in an expander. Browser search and AI use are subject to Groq's current availability, usage limits, and terms; if a usage limit is reached, wait and retry or check account limits.
 
 Create `.streamlit/secrets.toml` locally:
 

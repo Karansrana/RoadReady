@@ -114,14 +114,13 @@ def generate_chat_response(
             *api_messages,
         ],
         temperature=0.3,
-        max_tokens=400,
+        max_completion_tokens=2048,
         tools=[{"type": "browser_search"}],
         tool_choice="auto",
     )
-    message = response.choices[0].message
-    answer = message.content
-    if not isinstance(answer, str) or not answer.strip():
-        raise RuntimeError("Groq returned an empty chat response.")
+    choice = response.choices[0]
+    message = choice.message
+    answer = message.content.strip() if isinstance(message.content, str) else ""
 
     sources: list[ChatSource] = []
     seen_urls: set[str] = set()
@@ -150,4 +149,18 @@ def generate_chat_response(
         if len(sources) == 5:
             break
 
-    return {"answer": answer.strip(), "sources": sources}
+    if choice.finish_reason == "length":
+        if not sources:
+            raise RuntimeError(
+                "Groq reached its response limit before finishing. "
+                "Try asking a narrower question."
+            )
+        answer = (
+            "The web search found results, but the AI reached its response limit "
+            "before finishing a summary. Try asking a narrower question; "
+            "related sources are listed below."
+        )
+    elif not answer:
+        raise RuntimeError("Groq returned an empty chat response.")
+
+    return {"answer": answer, "sources": sources}
