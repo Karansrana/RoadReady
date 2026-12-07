@@ -41,7 +41,7 @@ def test_generate_summary_rejects_empty_key():
 
 def test_generate_summary_rejects_empty_response(monkeypatch):
     def fake_groq(*, api_key):
-        message = SimpleNamespace(content=" ")
+        message = SimpleNamespace(content=" ", executed_tools=None)
         choice = SimpleNamespace(message=message)
         return SimpleNamespace(
             chat=SimpleNamespace(
@@ -63,7 +63,20 @@ def test_generate_chat_response_sends_context_and_recent_history(monkeypatch):
     def fake_groq(*, api_key):
         def create(**kwargs):
             captured["request"] = kwargs
-            message = SimpleNamespace(content="  Your logged city trips increase modeled brake wear.  ")
+            message = SimpleNamespace(
+                content="  Your logged city trips increase modeled brake wear.  ",
+                executed_tools=[
+                    SimpleNamespace(
+                        browser_results=[
+                            SimpleNamespace(
+                                title="Vehicle source",
+                                url="https://example.com/vehicle",
+                            ),
+                        ],
+                        search_results=None,
+                    ),
+                ],
+            )
             choice = SimpleNamespace(message=message)
             return SimpleNamespace(choices=[choice])
 
@@ -85,13 +98,68 @@ def test_generate_chat_response_sends_context_and_recent_history(monkeypatch):
         conversation,
     )
 
-    assert answer == "Your logged city trips increase modeled brake wear."
+    assert answer == {
+        "answer": "Your logged city trips increase modeled brake wear.",
+        "sources": [
+            {"title": "Vehicle source", "url": "https://example.com/vehicle"},
+        ],
+    }
     messages = captured["request"]["messages"]
     assert captured["request"]["model"] == ai_summary.GROQ_MODEL
     assert '"city": 60' in messages[1]["content"]
     assert len(messages) == 10
     assert messages[-1]["content"] == "Earlier question 9"
     assert messages[-8]["content"] == "Earlier question 2"
+    assert captured["request"]["tools"] == [{"type": "browser_search"}]
+    assert captured["request"]["tool_choice"] == "auto"
+    assert all("sources" not in message for message in messages)
+
+
+def test_generate_chat_response_deduplicates_and_filters_sources(monkeypatch):
+    results = [
+        SimpleNamespace(title="First result", url="https://example.com/source"),
+        SimpleNamespace(title="Duplicate", url="https://example.com/source"),
+        SimpleNamespace(title="Unsafe scheme", url="javascript:alert(1)"),
+    ]
+
+    def fake_groq(*, api_key):
+        message = SimpleNamespace(
+            content="Answer",
+            executed_tools=[
+                SimpleNamespace(
+                    browser_results=results,
+                    search_results=SimpleNamespace(
+                        results=[
+                            SimpleNamespace(
+                                title="Search API result",
+                                url="https://example.com/search",
+                            ),
+                        ],
+                    ),
+                ),
+            ],
+        )
+        choice = SimpleNamespace(message=message)
+        return SimpleNamespace(
+            chat=SimpleNamespace(
+                completions=SimpleNamespace(
+                    create=lambda **kwargs: SimpleNamespace(choices=[choice]),
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(ai_summary, "Groq", fake_groq)
+
+    answer = ai_summary.generate_chat_response(
+        "test-key",
+        {},
+        [{"role": "user", "content": "Known issues?"}],
+    )
+
+    assert answer["sources"] == [
+        {"title": "First result", "url": "https://example.com/source"},
+        {"title": "Search API result", "url": "https://example.com/search"},
+    ]
 
 
 @pytest.mark.parametrize(
@@ -110,7 +178,7 @@ def test_generate_chat_response_rejects_invalid_input(api_key, conversation, err
 
 def test_generate_chat_response_rejects_empty_response(monkeypatch):
     def fake_groq(*, api_key):
-        message = SimpleNamespace(content=" ")
+        message = SimpleNamespace(content=" ", executed_tools=None)
         choice = SimpleNamespace(message=message)
         return SimpleNamespace(
             chat=SimpleNamespace(

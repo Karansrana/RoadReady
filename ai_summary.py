@@ -1,9 +1,20 @@
 import json
-from typing import Any
+from typing import Any, TypedDict
+from urllib.parse import urlparse
 
 from groq import Groq
 
 GROQ_MODEL = "openai/gpt-oss-20b"
+
+
+class ChatSource(TypedDict):
+    title: str
+    url: str
+
+
+class ChatResponse(TypedDict):
+    answer: str
+    sources: list[ChatSource]
 
 
 def generate_maintenance_summary(api_key: str, context: dict[str, Any]) -> str:
@@ -47,7 +58,7 @@ def generate_chat_response(
     api_key: str,
     context: dict[str, Any],
     conversation: list[dict[str, str]],
-) -> str:
+) -> ChatResponse:
     if not api_key.strip():
         raise ValueError("A Groq API key is required.")
     if not conversation:
@@ -62,6 +73,10 @@ def generate_chat_response(
     ):
         raise ValueError("Chat history contains an invalid message.")
 
+    api_messages = [
+        {"role": message["role"], "content": message["content"]}
+        for message in recent_messages
+    ]
     client = Groq(api_key=api_key)
     response = client.chat.completions.create(
         model=GROQ_MODEL,
@@ -79,22 +94,60 @@ def generate_chat_response(
                     "say what you do not know and ask for relevant details when useful. "
                     "For safety-critical concerns, recommend promptly consulting the "
                     "owner's manual or a qualified mechanic. Keep answers concise, "
-                    "practical, and clear that this model is illustrative."
+                    "practical, and clear that this model is illustrative. You have "
+                    "browser search available: use it for vehicle-specific reported "
+                    "problems, recalls, recent information, or claims that something "
+                    "is common. Prefer official or reputable sources, distinguish "
+                    "reported anecdotes from proven prevalence, and do not call an "
+                    "issue common based only on a few reports. If browsing returns no "
+                    "reliable evidence, say so."
                 ),
             },
             {
                 "role": "system",
                 "content": (
-                    "Current dashboard context (aggregate data only):\n"
+                    "Current dashboard context (aggregate data only; no VIN or raw "
+                    "trip log):\n"
                     f"{json.dumps(context, sort_keys=True)}"
                 ),
             },
-            *recent_messages,
+            *api_messages,
         ],
         temperature=0.3,
         max_tokens=400,
+        tools=[{"type": "browser_search"}],
+        tool_choice="auto",
     )
-    answer = response.choices[0].message.content
+    message = response.choices[0].message
+    answer = message.content
     if not isinstance(answer, str) or not answer.strip():
         raise RuntimeError("Groq returned an empty chat response.")
-    return answer.strip()
+
+    sources: list[ChatSource] = []
+    seen_urls: set[str] = set()
+    for tool in message.executed_tools or []:
+        results = [
+            *(tool.browser_results or []),
+            *((tool.search_results.results or []) if tool.search_results else []),
+        ]
+        for result in results:
+            url = result.url
+            title = result.title
+            if not url or not title or url in seen_urls:
+                continue
+            parsed_url = urlparse(url)
+            if (
+                parsed_url.scheme not in {"https", "http"}
+                or not parsed_url.hostname
+                or parsed_url.username
+                or parsed_url.password
+            ):
+                continue
+            seen_urls.add(url)
+            sources.append({"title": title, "url": url})
+            if len(sources) == 5:
+                break
+        if len(sources) == 5:
+            break
+
+    return {"answer": answer.strip(), "sources": sources}

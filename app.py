@@ -174,6 +174,49 @@ with st.sidebar:
         )
         st.rerun()
 
+    st.divider()
+    st.subheader("Optional Vehicle Profile")
+    st.caption("No VIN needed. This helps the assistant search for relevant information.")
+    if "vehicle_profile" not in st.session_state:
+        st.session_state.vehicle_profile = {}
+    with st.form("vehicle_profile_form"):
+        vehicle_year = st.text_input(
+            "Year",
+            value=st.session_state.vehicle_profile.get("year", ""),
+            max_chars=4,
+            placeholder="e.g. 2020",
+        )
+        vehicle_make = st.text_input(
+            "Make",
+            value=st.session_state.vehicle_profile.get("make", ""),
+            max_chars=40,
+            placeholder="e.g. BMW",
+        )
+        vehicle_model = st.text_input(
+            "Model",
+            value=st.session_state.vehicle_profile.get("model", ""),
+            max_chars=60,
+            placeholder="e.g. X5",
+        )
+        vehicle_trim = st.text_input(
+            "Trim (optional)",
+            value=st.session_state.vehicle_profile.get("trim", ""),
+            max_chars=60,
+            placeholder="e.g. sDrive40i",
+        )
+        if st.form_submit_button("Save Vehicle Profile"):
+            st.session_state.vehicle_profile = {
+                key: value.strip()
+                for key, value in {
+                    "year": vehicle_year,
+                    "make": vehicle_make,
+                    "model": vehicle_model,
+                    "trim": vehicle_trim,
+                }.items()
+                if value.strip()
+            }
+            st.rerun()
+
 # --- Run Wear Simulation ---
 df = st.session_state.trips_df.copy()
 df["miles"] = pd.to_numeric(df["miles"], errors="coerce").fillna(0.0)
@@ -313,6 +356,7 @@ summary_context = {
         {"title": card["title"], "body": card["body"]}
         for card in advisory_cards
     ],
+    "vehicle_profile": st.session_state.get("vehicle_profile", {}),
 }
 summary_fingerprint = hashlib.sha256(
     json.dumps(summary_context, sort_keys=True).encode("utf-8")
@@ -335,6 +379,10 @@ elif st.session_state.maintenance_chat_fingerprint != summary_fingerprint:
 for message in st.session_state.maintenance_chat_messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
+        if message.get("sources"):
+            st.caption("Web sources")
+            for source in message["sources"]:
+                st.link_button(source["title"], source["url"])
 
 if not st.session_state.maintenance_chat_messages:
     st.write("Try asking:")
@@ -378,10 +426,18 @@ if chat_prompt and groq_api_key:
                     summary_context,
                     pending_conversation,
                 )
-                st.markdown(chat_response)
+                st.markdown(chat_response["answer"])
+                if chat_response["sources"]:
+                    st.caption("Web sources")
+                    for source in chat_response["sources"]:
+                        st.link_button(source["title"], source["url"])
                 st.session_state.maintenance_chat_messages = [
                     *pending_conversation,
-                    {"role": "assistant", "content": chat_response},
+                    {
+                        "role": "assistant",
+                        "content": chat_response["answer"],
+                        "sources": chat_response["sources"],
+                    },
                 ]
             except (GroqError, RuntimeError, ValueError) as exc:
                 st.error(f"Could not get an AI response: {exc}")

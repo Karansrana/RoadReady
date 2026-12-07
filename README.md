@@ -53,9 +53,11 @@ Valid trip types are `city`, `highway`, and `mixed`. Valid conditions are `norma
 
 ## Groq AI Assistant
 
-The app includes an AI chat assistant for questions about the current dashboard and general vehicle maintenance concepts. It uses aggregate trip patterns, component estimates, and existing advisories as context; it does not send the full trip CSV. Chat history lasts only for the current Streamlit session and is cleared if the trip data changes. Only recent conversation messages are sent to Groq with each question. The assistant is informational, not a diagnosis.
+The app includes an AI chat assistant for questions about the current dashboard and general vehicle maintenance concepts. An optional year/make/model/trim profile can help tailor web searches; no VIN is requested. Groq's built-in browser search is available to the assistant for vehicle-specific reported issues and other time-sensitive claims. Answers show links when search sources are returned, and the assistant is instructed to distinguish anecdotal reports from evidence of prevalence.
 
-Suggested questions are shown in the app. A one-time AI summary is also available in an expander.
+The assistant uses aggregate trip patterns, component estimates, existing advisories, and the optional vehicle profile as context; it does not send the full trip CSV. Chat history lasts only for the current Streamlit session and is cleared if the dashboard context changes. Only recent conversation messages are sent to Groq with each question. The assistant is informational, not a diagnosis.
+
+Suggested questions are shown in the app. A one-time AI summary is also available in an expander. Browser search and AI use are subject to Groq's current availability, usage limits, and terms.
 
 Create `.streamlit/secrets.toml` locally:
 
