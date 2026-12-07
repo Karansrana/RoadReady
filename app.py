@@ -1,10 +1,16 @@
+import hashlib
+import json
+
 import altair as alt
 import pandas as pd
 import streamlit as st
+from groq import GroqError
+from streamlit.errors import StreamlitSecretNotFoundError
+
+from ai_summary import generate_maintenance_summary
 from wear_model import (
     TripLog,
     VehicleHealthState,
-    apply_trip,
     simulate_trips,
 )
 
@@ -108,6 +114,14 @@ def filter_last_n_miles(history_df: pd.DataFrame, window_miles: float = 5000.0) 
     max_miles = history_df["cumulative_miles"].max()
     cutoff = max(0.0, max_miles - window_miles)
     return history_df[history_df["cumulative_miles"] >= cutoff].copy()
+
+
+def get_groq_api_key() -> str | None:
+    try:
+        api_key = st.secrets["groq"]["api_key"]
+    except (KeyError, StreamlitSecretNotFoundError):
+        return None
+    return api_key.strip() or None
 
 
 st.title("Dynamic Vehicle Component Wear Model")
@@ -253,7 +267,8 @@ with left_col:
 
 with right_col:
     st.subheader("Smart Driving Advisory Cards")
-    for card in build_advisory_cards(df, state):
+    advisory_cards = build_advisory_cards(df, state)
+    for card in advisory_cards:
         msg = f"**{card['title']}** — {card['body']}"
         if card["level"] == "error":
             st.error(msg)
@@ -263,6 +278,68 @@ with right_col:
             st.success(msg)
         else:
             st.info(msg)
+
+st.divider()
+
+# --- AI Maintenance Summary ---
+st.subheader("AI Maintenance Summary")
+st.caption(
+    "Get a brief explanation of the app's estimates and your logged driving patterns. "
+    "This is not a vehicle diagnosis."
+)
+
+trip_types = df["trip_type"].fillna("").astype(str).str.strip().str.lower()
+conditions = df["condition"].fillna("").astype(str).str.strip().str.lower()
+summary_context = {
+    "trips_logged": len(df),
+    "actual_miles": state.total_actual_miles,
+    "effective_wear_miles": state.total_effective_miles,
+    "component_health_percent": {
+        "engine_oil": state.oil_life_pct,
+        "brake_pads": state.brake_pad_pct,
+        "tire_tread": state.tire_tread_pct,
+    },
+    "trip_type_percent": {
+        trip_type: round(float((trip_types == trip_type).mean() * 100), 1)
+        if not df.empty else 0.0
+        for trip_type in ("city", "highway", "mixed")
+    },
+    "condition_percent": {
+        condition: round(float((conditions == condition).mean() * 100), 1)
+        if not df.empty else 0.0
+        for condition in ("normal", "aggressive", "towing_mountain", "wet_rough")
+    },
+    "existing_advisories": [
+        {"title": card["title"], "body": card["body"]}
+        for card in advisory_cards
+    ],
+}
+summary_fingerprint = hashlib.sha256(
+    json.dumps(summary_context, sort_keys=True).encode("utf-8")
+).hexdigest()
+groq_api_key = get_groq_api_key()
+
+if not groq_api_key:
+    st.info(
+        "To enable this feature, add your key to `.streamlit/secrets.toml` "
+        "under `[groq]`."
+    )
+
+if st.button("Generate AI Summary", disabled=not bool(groq_api_key)):
+    with st.spinner("Generating a summary..."):
+        try:
+            st.session_state.ai_summary = {
+                "fingerprint": summary_fingerprint,
+                "text": generate_maintenance_summary(groq_api_key, summary_context),
+            }
+        except (GroqError, RuntimeError, ValueError) as exc:
+            st.error(f"Could not generate the summary: {exc}")
+
+saved_summary = st.session_state.get("ai_summary")
+if saved_summary and saved_summary["fingerprint"] == summary_fingerprint:
+    st.markdown(saved_summary["text"])
+
+st.caption("AI explanations can be inaccurate. Estimates are illustrative; consult your owner's manual or a qualified mechanic.")
 
 st.divider()
 
