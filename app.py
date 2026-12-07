@@ -7,7 +7,7 @@ import streamlit as st
 from groq import GroqError
 from streamlit.errors import StreamlitSecretNotFoundError
 
-from ai_summary import generate_maintenance_summary
+from ai_summary import generate_chat_response, generate_maintenance_summary
 from wear_model import (
     TripLog,
     VehicleHealthState,
@@ -281,10 +281,10 @@ with right_col:
 
 st.divider()
 
-# --- AI Maintenance Summary ---
-st.subheader("AI Maintenance Summary")
+# --- AI Maintenance Chat ---
+st.subheader("Ask the AI Maintenance Assistant")
 st.caption(
-    "Get a brief explanation of the app's estimates and your logged driving patterns. "
+    "Ask about the dashboard estimates or general maintenance concepts. "
     "This is not a vehicle diagnosis."
 )
 
@@ -321,25 +321,98 @@ groq_api_key = get_groq_api_key()
 
 if not groq_api_key:
     st.info(
-        "To enable this feature, add your key to `.streamlit/secrets.toml` "
-        "under `[groq]`."
+        "To enable AI chat, add your key to `.streamlit/secrets.toml` under `[groq]`."
     )
 
-if st.button("Generate AI Summary", disabled=not bool(groq_api_key)):
-    with st.spinner("Generating a summary..."):
-        try:
-            st.session_state.ai_summary = {
-                "fingerprint": summary_fingerprint,
-                "text": generate_maintenance_summary(groq_api_key, summary_context),
-            }
-        except (GroqError, RuntimeError, ValueError) as exc:
-            st.error(f"Could not generate the summary: {exc}")
+if "maintenance_chat_messages" not in st.session_state:
+    st.session_state.maintenance_chat_messages = []
+    st.session_state.maintenance_chat_fingerprint = summary_fingerprint
+elif st.session_state.maintenance_chat_fingerprint != summary_fingerprint:
+    st.session_state.maintenance_chat_messages = []
+    st.session_state.maintenance_chat_fingerprint = summary_fingerprint
+    st.info("Trip data changed, so the chat has been cleared to use current estimates.")
 
-saved_summary = st.session_state.get("ai_summary")
-if saved_summary and saved_summary["fingerprint"] == summary_fingerprint:
-    st.markdown(saved_summary["text"])
+for message in st.session_state.maintenance_chat_messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
 
-st.caption("AI explanations can be inaccurate. Estimates are illustrative; consult your owner's manual or a qualified mechanic.")
+if not st.session_state.maintenance_chat_messages:
+    st.write("Try asking:")
+    suggested_questions = [
+        "Why are my brake pads wearing faster?",
+        "What does tire tread health mean?",
+        "How can I reduce wear from city driving?",
+    ]
+    suggestion_columns = st.columns(len(suggested_questions))
+    for column, question in zip(suggestion_columns, suggested_questions):
+        if column.button(
+            question,
+            key=f"suggest_{question}",
+            disabled=not bool(groq_api_key),
+        ):
+            st.session_state.maintenance_chat_suggestion = question
+            st.rerun()
+
+suggested_prompt = st.session_state.pop("maintenance_chat_suggestion", None)
+chat_prompt = st.chat_input(
+    "Ask about your estimates or vehicle maintenance...",
+    key="maintenance_chat_input",
+    max_chars=500,
+    disabled=not bool(groq_api_key),
+)
+if suggested_prompt:
+    chat_prompt = suggested_prompt
+
+if chat_prompt and groq_api_key:
+    pending_conversation = [
+        *st.session_state.maintenance_chat_messages,
+        {"role": "user", "content": chat_prompt},
+    ]
+    with st.chat_message("user"):
+        st.markdown(chat_prompt)
+    with st.chat_message("assistant"):
+        with st.spinner("Thinking..."):
+            try:
+                chat_response = generate_chat_response(
+                    groq_api_key,
+                    summary_context,
+                    pending_conversation,
+                )
+                st.markdown(chat_response)
+                st.session_state.maintenance_chat_messages = [
+                    *pending_conversation,
+                    {"role": "assistant", "content": chat_response},
+                ]
+            except (GroqError, RuntimeError, ValueError) as exc:
+                st.error(f"Could not get an AI response: {exc}")
+
+if st.session_state.maintenance_chat_messages and st.button(
+    "Clear Chat",
+    key="clear_maintenance_chat",
+):
+    st.session_state.maintenance_chat_messages = []
+    st.rerun()
+
+st.caption("AI responses may be inaccurate. Estimates are illustrative; consult your owner's manual or a qualified mechanic.")
+
+st.divider()
+
+# --- Optional one-shot AI summary ---
+with st.expander("Generate a one-time AI summary"):
+    st.caption("Summarizes current dashboard estimates and aggregate driving patterns.")
+    if st.button("Generate AI Summary", disabled=not bool(groq_api_key)):
+        with st.spinner("Generating a summary..."):
+            try:
+                st.session_state.ai_summary = {
+                    "fingerprint": summary_fingerprint,
+                    "text": generate_maintenance_summary(groq_api_key, summary_context),
+                }
+            except (GroqError, RuntimeError, ValueError) as exc:
+                st.error(f"Could not generate the summary: {exc}")
+
+    saved_summary = st.session_state.get("ai_summary")
+    if saved_summary and saved_summary["fingerprint"] == summary_fingerprint:
+        st.markdown(saved_summary["text"])
 
 st.divider()
 

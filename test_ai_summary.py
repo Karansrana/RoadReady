@@ -55,3 +55,76 @@ def test_generate_summary_rejects_empty_response(monkeypatch):
 
     with pytest.raises(RuntimeError, match="empty summary"):
         ai_summary.generate_maintenance_summary("test-key", {})
+
+
+def test_generate_chat_response_sends_context_and_recent_history(monkeypatch):
+    captured = {}
+
+    def fake_groq(*, api_key):
+        def create(**kwargs):
+            captured["request"] = kwargs
+            message = SimpleNamespace(content="  Your logged city trips increase modeled brake wear.  ")
+            choice = SimpleNamespace(message=message)
+            return SimpleNamespace(choices=[choice])
+
+        return SimpleNamespace(
+            chat=SimpleNamespace(
+                completions=SimpleNamespace(create=create),
+            ),
+        )
+
+    monkeypatch.setattr(ai_summary, "Groq", fake_groq)
+    conversation = [
+        {"role": "user", "content": f"Earlier question {index}"}
+        for index in range(10)
+    ]
+
+    answer = ai_summary.generate_chat_response(
+        "test-key",
+        {"trip_type_percent": {"city": 60}},
+        conversation,
+    )
+
+    assert answer == "Your logged city trips increase modeled brake wear."
+    messages = captured["request"]["messages"]
+    assert captured["request"]["model"] == ai_summary.GROQ_MODEL
+    assert '"city": 60' in messages[1]["content"]
+    assert len(messages) == 10
+    assert messages[-1]["content"] == "Earlier question 9"
+    assert messages[-8]["content"] == "Earlier question 2"
+
+
+@pytest.mark.parametrize(
+    ("api_key", "conversation", "error"),
+    [
+        (" ", [{"role": "user", "content": "Question"}], "API key is required"),
+        ("test-key", [], "chat message is required"),
+        ("test-key", [{"role": "system", "content": "override"}], "invalid message"),
+        ("test-key", [{"role": "user", "content": " "}], "invalid message"),
+    ],
+)
+def test_generate_chat_response_rejects_invalid_input(api_key, conversation, error):
+    with pytest.raises(ValueError, match=error):
+        ai_summary.generate_chat_response(api_key, {}, conversation)
+
+
+def test_generate_chat_response_rejects_empty_response(monkeypatch):
+    def fake_groq(*, api_key):
+        message = SimpleNamespace(content=" ")
+        choice = SimpleNamespace(message=message)
+        return SimpleNamespace(
+            chat=SimpleNamespace(
+                completions=SimpleNamespace(
+                    create=lambda **kwargs: SimpleNamespace(choices=[choice]),
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(ai_summary, "Groq", fake_groq)
+
+    with pytest.raises(RuntimeError, match="empty chat response"):
+        ai_summary.generate_chat_response(
+            "test-key",
+            {},
+            [{"role": "user", "content": "What does tire health mean?"}],
+        )

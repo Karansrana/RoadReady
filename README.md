@@ -10,7 +10,8 @@ A Python and Streamlit project that estimates real-time wear for engine oil, bra
 - CSV upload and manual trip entry
 - Smart maintenance advisory cards
 - Component health trend chart with bounded 1,000-, 2,500-, and 5,000-mile views
-- Optional Groq-powered explanation of component estimates and trip patterns
+- Groq-powered, session-only AI chat about dashboard estimates and general maintenance
+- Optional one-time AI summary
 - Downloadable current trip log
 
 ## How It Works
@@ -50,9 +51,11 @@ date,miles,trip_type,condition
 
 Valid trip types are `city`, `highway`, and `mixed`. Valid conditions are `normal`, `aggressive`, `towing_mountain`, and `wet_rough`.
 
-## Optional Groq AI Summary
+## Groq AI Assistant
 
-The app can generate a brief explanation based on aggregate trip patterns, component estimates, and existing advisories. It does not send the full trip CSV. The model's output is informational, not a diagnosis.
+The app includes an AI chat assistant for questions about the current dashboard and general vehicle maintenance concepts. It uses aggregate trip patterns, component estimates, and existing advisories as context; it does not send the full trip CSV. Chat history lasts only for the current Streamlit session and is cleared if the trip data changes. Only recent conversation messages are sent to Groq with each question. The assistant is informational, not a diagnosis.
+
+Suggested questions are shown in the app. A one-time AI summary is also available in an expander.
 
 Create `.streamlit/secrets.toml` locally:
 
@@ -61,7 +64,7 @@ Create `.streamlit/secrets.toml` locally:
 api_key = "your-groq-api-key"
 ```
 
-Keep this file private; it is excluded by `.gitignore`. For a hosted deployment, configure the same TOML in the host's secrets settings. The AI summary is generated only when you click its button, and API usage may be subject to Groq's current limits and terms.
+Keep this file private; it is excluded by `.gitignore`. For a hosted deployment, configure the same TOML in the host's secrets settings. Groq is contacted only when you submit a chat question or explicitly request a one-time summary. API usage may be subject to Groq's current limits and terms.
 
 ## Test
 
