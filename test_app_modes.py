@@ -21,10 +21,33 @@ def test_advanced_controls_are_hidden_until_enabled():
     assert [widget.label for widget in app.get("file_uploader")] == [
         "Import Trip Log CSV"
     ]
+    assert [widget.label for widget in app.selectbox] == [
+        "Trip type",
+        "Driving condition",
+    ]
     assert len(app.get("data_editor")) == 3
     assert [widget.label for widget in app.get("download_button")] == [
         "Export Trip Log CSV"
     ]
+
+
+def test_trip_form_adds_a_simple_trip():
+    app_path = Path(__file__).with_name("app.py")
+    app = AppTest.from_file(str(app_path)).run(timeout=20)
+
+    assert not app.exception
+    app.number_input[0].set_value(45.0)
+    next(
+        widget
+        for widget in app.get("form_submit_button")
+        if widget.label == "Add trip"
+    ).click().run(timeout=20)
+
+    assert not app.exception
+    trip = app.session_state["trips_df"].iloc[0]
+    assert trip["miles"] == 45.0
+    assert trip["trip_type"] == "mixed"
+    assert trip["condition"] == "normal"
 
 
 def test_user_can_set_and_remove_groq_key_for_session():
