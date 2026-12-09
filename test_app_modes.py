@@ -25,3 +25,38 @@ def test_advanced_controls_are_hidden_until_enabled():
     assert [widget.label for widget in app.get("download_button")] == [
         "Export Trip Log CSV"
     ]
+
+
+def test_user_can_set_and_remove_groq_key_for_session():
+    app_path = Path(__file__).with_name("app.py")
+    app = AppTest.from_file(str(app_path)).run(timeout=20)
+
+    assert not app.exception
+    assert [widget.label for widget in app.text_input if widget.label == "Groq API key"]
+
+    api_key_input = next(
+        widget for widget in app.text_input if widget.label == "Groq API key"
+    )
+    api_key_input.set_value("test-groq-key")
+    save_button = next(
+        widget
+        for widget in app.get("form_submit_button")
+        if widget.label == "Use key for this session"
+    )
+    save_button.click().run(timeout=20)
+
+    assert not app.exception
+    assert app.session_state["user_groq_api_key"] == "test-groq-key"
+    assert any(
+        widget.label == "Remove my API key"
+        for widget in app.button
+    )
+
+    next(
+        widget
+        for widget in app.button
+        if widget.label == "Remove my API key"
+    ).click().run(timeout=20)
+
+    assert not app.exception
+    assert "user_groq_api_key" not in app.session_state

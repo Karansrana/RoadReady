@@ -165,11 +165,19 @@ def filter_last_n_miles(history_df: pd.DataFrame, window_miles: float = 5000.0) 
 
 
 def get_groq_api_key() -> str | None:
+    user_api_key = st.session_state.get("user_groq_api_key", "").strip()
+    if user_api_key:
+        return user_api_key
+
     try:
         api_key = st.secrets["groq"]["api_key"]
     except (KeyError, StreamlitSecretNotFoundError):
         return None
     return api_key.strip() or None
+
+
+def clear_user_groq_api_key() -> None:
+    st.session_state.pop("user_groq_api_key", None)
 
 
 st.title("Dynamic Vehicle Component Wear Model")
@@ -264,6 +272,32 @@ with st.sidebar:
             )
             st.session_state.trip_editor_revision += 1
             st.rerun()
+
+    with st.expander("AI features (optional)"):
+        st.caption(
+            "Enter your Groq API key to use AI chat and summaries. "
+            "It is kept only for this app session and is not saved to your browser or repository."
+        )
+        st.markdown("[Get a Groq API key](https://console.groq.com/keys)")
+        with st.form("groq_api_key_form", clear_on_submit=True):
+            user_api_key = st.text_input(
+                "Groq API key",
+                type="password",
+                autocomplete="new-password",
+            )
+            save_api_key = st.form_submit_button("Use key for this session")
+            if save_api_key:
+                if user_api_key.strip():
+                    st.session_state.user_groq_api_key = user_api_key.strip()
+                    st.success("Your API key is ready for this session.")
+                else:
+                    st.error("Enter a Groq API key to enable AI features.")
+        if st.session_state.get("user_groq_api_key"):
+            st.button(
+                "Remove my API key",
+                key="remove_user_groq_api_key",
+                on_click=clear_user_groq_api_key,
+            )
 
     if advanced_mode:
         with st.expander("Wear-model settings"):
@@ -590,7 +624,8 @@ groq_api_key = get_groq_api_key()
 
 if not groq_api_key:
     st.info(
-        "To enable AI chat, add your key to `.streamlit/secrets.toml` under `[groq]`."
+        "To enable AI chat and summaries, enter your Groq API key in the sidebar under "
+        "**AI features**, or configure it in `.streamlit/secrets.toml`."
     )
 
 if "maintenance_chat_messages" not in st.session_state:

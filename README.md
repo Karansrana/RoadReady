@@ -61,16 +61,16 @@ The app includes an AI chat assistant for questions about the current dashboard 
 
 The assistant uses aggregate trip patterns, component estimates, existing advisories, and the optional vehicle profile as context; it does not send the full trip CSV. Chat history lasts only for the current Streamlit session and is cleared if the dashboard context changes. Only recent conversation messages are sent to Groq with each question. The assistant is informational, not a diagnosis.
 
-Suggested questions are shown in the app. A one-time AI summary is also available in an expander. Browser search and AI use are subject to Groq's current availability, usage limits, and terms; if a usage limit is reached, wait and retry or check account limits.
+Suggested questions are shown in the app. A one-time AI summary is also available in an expander. To use these features, open **AI features** in the sidebar and enter your own [Groq API key](https://console.groq.com/keys); the key is held only in the current Streamlit session and can be removed from the same panel. It is not stored in a browser cookie or written to the repository. When using a hosted copy of the app, enter your key only if you trust that app's operator; AI requests send the key and prompt to Groq. Browser search and AI use are subject to Groq's current availability, usage limits, and terms; if a usage limit is reached, wait and retry or check account limits.
 
-Create `.streamlit/secrets.toml` locally:
+Alternatively, the app owner can provide a default key through `.streamlit/secrets.toml` locally or the hosting provider's secrets settings:
 
 ```toml
 [groq]
 api_key = "your-groq-api-key"
 ```
 
-Keep this file private; it is excluded by `.gitignore`. For a hosted deployment, configure the same TOML in the host's secrets settings. Groq is contacted only when you submit a chat question or explicitly request a one-time summary. API usage may be subject to Groq's current limits and terms.
+Keep this file private; it is excluded by `.gitignore`. A key entered in the app takes precedence over the configured default. Groq is contacted only when you submit a chat question or explicitly request a one-time summary.
 
 ## Test
 
