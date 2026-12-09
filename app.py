@@ -1,4 +1,5 @@
 import hashlib
+import html
 import json
 from datetime import date
 
@@ -20,7 +21,353 @@ from wear_model import (
     simulate_trips,
 )
 
-st.set_page_config(page_title="Dynamic Vehicle Wear Model", layout="wide")
+st.set_page_config(
+    page_title="RoadReady | Vehicle Component Monitor",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
+st.markdown(
+    """
+    <style>
+    :root {
+        --monitor-bg: #050505;
+        --monitor-panel: #0a0a0a;
+        --monitor-border: #282828;
+        --monitor-muted: #858585;
+        --monitor-cyan: #00bfeA;
+        --monitor-yellow: #ffd400;
+        --monitor-pink: #e6007e;
+    }
+
+    .stApp,
+    [data-testid="stAppViewContainer"] {
+        background: var(--monitor-bg);
+        color: #f4f4f2;
+    }
+
+    [data-testid="stHeader"] {
+        background: var(--monitor-bg);
+    }
+
+    [data-testid="stMainBlockContainer"] {
+        max-width: 1800px;
+        padding: 1.4rem 1.5rem 4rem;
+    }
+
+    [data-testid="stSidebar"] > div:first-child {
+        background: #090909;
+        border-right: 1px solid var(--monitor-border);
+    }
+
+    [data-testid="stSidebar"] h1,
+    [data-testid="stSidebar"] h2,
+    [data-testid="stSidebar"] h3,
+    [data-testid="stSidebar"] label,
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
+        color: #f4f4f2;
+    }
+
+    [data-testid="stSidebar"] input,
+    [data-testid="stSidebar"] textarea,
+    [data-testid="stSidebar"] [role="combobox"] {
+        background: #171717;
+        color: #f4f4f2;
+    }
+
+    .monitor-header {
+        margin: 0 0 1.1rem;
+        padding: 1.6rem 1.5rem 1.3rem;
+        border: 1px solid var(--monitor-border);
+        background: #070707;
+    }
+
+    .monitor-overline,
+    .monitor-metadata,
+    .monitor-section-heading,
+    .monitor-micro-label {
+        font-family: "Arial Narrow", "Roboto Condensed", sans-serif;
+        font-weight: 750;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+    }
+
+    .monitor-overline {
+        margin-bottom: 0.45rem;
+        color: var(--monitor-cyan);
+        font-size: 0.68rem;
+    }
+
+    .monitor-title {
+        color: #f7f7f5;
+        font-size: clamp(2rem, 4.5vw, 3.8rem);
+        font-weight: 900;
+        letter-spacing: -0.035em;
+        line-height: 1;
+        text-transform: uppercase;
+    }
+
+    .monitor-metadata {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.65rem 2rem;
+        margin-top: 0.9rem;
+        color: #929292;
+        font-size: 0.6rem;
+    }
+
+    .monitor-metadata b {
+        margin-right: 0.35rem;
+        color: #f1f1ef;
+    }
+
+    .monitor-section-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin: 1.15rem 0 0.8rem;
+        padding: 0 0 0.55rem;
+        border-bottom: 1px solid #252525;
+        color: #f4f4f2;
+        font-size: 0.78rem;
+    }
+
+    .monitor-section-count {
+        color: #888;
+        font-size: 0.68rem;
+    }
+
+    .service-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .service-card {
+        min-height: 92px;
+        padding: 0.75rem 0.9rem;
+        border-top: 3px solid #d5d5d5;
+        background: #f0f0ef;
+        color: #080808;
+        clip-path: polygon(0 0, calc(100% - 13px) 0, 100% 13px, 100% 100%, 0 100%);
+    }
+
+    .service-card.urgent { border-top-color: var(--monitor-pink); }
+    .service-card.watch { border-top-color: var(--monitor-yellow); }
+    .service-card.good { border-top-color: var(--monitor-cyan); }
+
+    .service-card .monitor-micro-label {
+        padding-bottom: 0.35rem;
+        border-bottom: 1px solid #b9b9b9;
+        color: #414141;
+        font-size: 0.52rem;
+    }
+
+    .service-card h3 {
+        margin: 0.35rem 0 0.2rem;
+        color: #080808 !important;
+        font-size: 0.8rem;
+        font-weight: 850;
+        letter-spacing: 0.035em;
+        text-transform: uppercase;
+    }
+
+    .service-card p {
+        margin: 0;
+        color: #454545;
+        font-size: 0.59rem;
+        text-transform: uppercase;
+    }
+
+    .component-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        border-top: 1px solid #2a2a2a;
+        border-left: 1px solid #2a2a2a;
+    }
+
+    .component-card {
+        min-width: 0;
+        border-right: 1px solid #2a2a2a;
+        border-bottom: 1px solid #2a2a2a;
+        background: #080808;
+    }
+
+    .component-visual {
+        position: relative;
+        display: grid;
+        min-height: 132px;
+        place-items: center;
+        overflow: hidden;
+        border-bottom: 1px solid #171717;
+        background-color: #090909;
+        background-image:
+            linear-gradient(45deg, #0d0d0d 25%, transparent 25%, transparent 75%, #0d0d0d 75%),
+            linear-gradient(45deg, #0d0d0d 25%, transparent 25%, transparent 75%, #0d0d0d 75%);
+        background-position: 0 0, 8px 8px;
+        background-size: 16px 16px;
+    }
+
+    .component-marker {
+        position: absolute;
+        top: 0.65rem;
+        right: 0.7rem;
+        width: 9px;
+        height: 9px;
+        background: var(--component-accent);
+    }
+
+    .component-icon {
+        width: 62px;
+        height: 62px;
+        color: var(--component-accent);
+        opacity: 0.72;
+    }
+
+    .component-axis-label {
+        position: absolute;
+        bottom: 0.55rem;
+        left: 0.5rem;
+        color: #777;
+        font-size: 0.48rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        writing-mode: vertical-rl;
+    }
+
+    .component-info {
+        padding: 0.75rem 0.8rem 0.8rem;
+    }
+
+    .component-info h3 {
+        overflow: hidden;
+        margin: 0 0 0.55rem;
+        color: #f4f4f2;
+        font-size: 0.82rem;
+        font-weight: 850;
+        letter-spacing: 0.035em;
+        text-overflow: ellipsis;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .component-data {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.55rem;
+    }
+
+    .component-data span {
+        display: block;
+        color: #7f7f7f;
+        font-size: 0.48rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    .component-data strong {
+        display: block;
+        margin-top: 0.12rem;
+        color: #f4f4f2;
+        font-size: 0.62rem;
+        font-weight: 750;
+        text-transform: uppercase;
+    }
+
+    .monitor-note {
+        margin: -0.3rem 0 0.8rem;
+        color: #777;
+        font-size: 0.65rem;
+    }
+
+    [data-testid="stProgress"] > div > div {
+        border-radius: 0;
+    }
+
+    [data-testid="stExpander"] {
+        border-color: #292929;
+        border-radius: 2px;
+        background: #090909;
+    }
+
+    [data-testid="stButton"] > button,
+    [data-testid="stDownloadButton"] > button,
+    [data-testid="stFormSubmitButton"] > button {
+        border-radius: 2px;
+        font-weight: 700;
+        text-transform: uppercase;
+    }
+
+    [data-testid="stDataFrame"] {
+        border: 1px solid #292929;
+        border-radius: 0;
+    }
+
+    h2,
+    h3 {
+        color: #f4f4f2 !important;
+        font-weight: 850;
+        letter-spacing: 0.035em;
+        text-transform: uppercase;
+    }
+
+    .monitor-progress {
+        height: 3px;
+        margin-top: 0.65rem;
+        background: #282828;
+    }
+
+    .monitor-progress span {
+        display: block;
+        height: 100%;
+        background: var(--component-accent);
+    }
+
+    .monitor-divider {
+        height: 1px;
+        margin: 1.1rem 0;
+        background: #242424;
+    }
+
+    [data-testid="stChatInput"] {
+        border-color: #393939;
+        border-radius: 2px;
+        background: #101010;
+    }
+
+    [data-testid="stAlert"] {
+        border-radius: 2px;
+    }
+
+    @media (max-width: 900px) {
+        .component-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 600px) {
+        [data-testid="stMainBlockContainer"] {
+            padding: 0.8rem 0.75rem 3rem;
+        }
+
+        .monitor-header {
+            padding: 1.1rem 0.9rem;
+        }
+
+        .service-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .component-grid {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 def get_default_sample_df() -> pd.DataFrame:
@@ -179,9 +526,6 @@ def get_groq_api_key() -> str | None:
 def clear_user_groq_api_key() -> None:
     st.session_state.pop("user_groq_api_key", None)
 
-
-st.title("Dynamic Vehicle Component Wear Model")
-st.caption("Real-time component health, severity-weighted driving logs, smart advice, and 5,000-mile wear trends.")
 
 preference_cookies = CookieController(key="roadready_preferences")
 if "advanced_mode" not in st.session_state:
@@ -439,38 +783,41 @@ with st.sidebar:
                 st.rerun()
 
 if advanced_mode:
-    st.subheader("Editable Trip Log")
-    trip_editor_data = st.session_state.trips_df.copy()
-    trip_editor_data["date"] = pd.to_datetime(trip_editor_data["date"], errors="coerce")
-    edited_trip_df = st.data_editor(
-        trip_editor_data,
-        key=f"trip_log_editor_{st.session_state.trip_editor_revision}",
-        column_config={
-            "date": st.column_config.DateColumn("Date", format="YYYY-MM-DD"),
-            "miles": st.column_config.NumberColumn(
-                "Miles",
-                min_value=0.0,
-                max_value=1000000.0,
-                step=1.0,
-            ),
-            "trip_type": st.column_config.SelectboxColumn(
-                "Trip type",
-                options=sorted(TRIP_MULTIPLIERS),
-            ),
-            "condition": st.column_config.SelectboxColumn(
-                "Condition",
-                options=sorted(CONDITION_MULTIPLIERS),
-            ),
-        },
-        num_rows="dynamic",
-        hide_index=True,
-        width="stretch",
-    )
-    clean_trip_df, trip_validation_error = validate_trip_df(edited_trip_df)
-    if trip_validation_error:
-        st.error(f"Trip log is invalid: {trip_validation_error}")
-        st.stop()
-    st.session_state.trips_df = clean_trip_df
+    with st.expander("Advanced trip log editor", expanded=False):
+        trip_editor_data = st.session_state.trips_df.copy()
+        trip_editor_data["date"] = pd.to_datetime(
+            trip_editor_data["date"],
+            errors="coerce",
+        )
+        edited_trip_df = st.data_editor(
+            trip_editor_data,
+            key=f"trip_log_editor_{st.session_state.trip_editor_revision}",
+            column_config={
+                "date": st.column_config.DateColumn("Date", format="YYYY-MM-DD"),
+                "miles": st.column_config.NumberColumn(
+                    "Miles",
+                    min_value=0.0,
+                    max_value=1000000.0,
+                    step=1.0,
+                ),
+                "trip_type": st.column_config.SelectboxColumn(
+                    "Trip type",
+                    options=sorted(TRIP_MULTIPLIERS),
+                ),
+                "condition": st.column_config.SelectboxColumn(
+                    "Condition",
+                    options=sorted(CONDITION_MULTIPLIERS),
+                ),
+            },
+            num_rows="dynamic",
+            hide_index=True,
+            width="stretch",
+        )
+        clean_trip_df, trip_validation_error = validate_trip_df(edited_trip_df)
+        if trip_validation_error:
+            st.error(f"Trip log is invalid: {trip_validation_error}")
+            st.stop()
+        st.session_state.trips_df = clean_trip_df
 
 # --- Run Wear Simulation ---
 df = st.session_state.trips_df.copy()
@@ -487,18 +834,184 @@ trip_objs = [
 
 state = simulate_trips(trip_objs, config=model_config)
 
-# --- Top KPI Row ---
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("Engine Oil Life", f"{state.oil_life_pct:.1f}%")
-col2.metric("Brake Pad Health", f"{state.brake_pad_pct:.1f}%")
-col3.metric("Tire Tread Health", f"{state.tire_tread_pct:.1f}%")
-col4.metric("Actual / Effective Miles", f"{state.total_actual_miles:,.0f} / {state.total_effective_miles:,.0f}")
+vehicle_profile = st.session_state.get("vehicle_profile", {})
+vehicle_name = " ".join(
+    str(vehicle_profile.get(part, "")).strip()
+    for part in ("year", "make", "model", "trim")
+    if str(vehicle_profile.get(part, "")).strip()
+)
+vehicle_name = html.escape(vehicle_name or "PROFILE NOT SET")
+last_trip_date = (
+    str(pd.to_datetime(df["date"], errors="coerce").max().date())
+    if not df.empty else "NO TRIPS LOGGED"
+)
 
-st.progress(max(0.0, min(1.0, state.oil_life_pct / 100.0)), text=f"Oil Life: {state.oil_life_pct:.1f}%")
-st.progress(max(0.0, min(1.0, state.brake_pad_pct / 100.0)), text=f"Brake Pads: {state.brake_pad_pct:.1f}%")
-st.progress(max(0.0, min(1.0, state.tire_tread_pct / 100.0)), text=f"Tire Tread: {state.tire_tread_pct:.1f}%")
+st.markdown(
+    f"""
+    <header class="monitor-header">
+        <div class="monitor-overline">ROADREADY / VEHICLE CARE SYSTEM</div>
+        <div class="monitor-title">Vehicle Component Monitor</div>
+        <div class="monitor-metadata">
+            <span><b>Vehicle:</b> {vehicle_name}</span>
+            <span><b>Trips:</b> {len(df):02d}</span>
+            <span><b>Actual Miles:</b> {state.total_actual_miles:,.0f}</span>
+            <span><b>Last Entry:</b> {html.escape(last_trip_date)}</span>
+            <span><b>Updated:</b> {date.today().isoformat()}</span>
+        </div>
+    </header>
+    """,
+    unsafe_allow_html=True,
+)
 
-st.divider()
+service_items = [
+    ("Brake pad inspection", state.brake_pad_pct, 25.0, 40.0),
+    ("Engine oil + filter", state.oil_life_pct, 20.0, 45.0),
+    ("Tire tread check", state.tire_tread_pct, 25.0, 40.0),
+]
+service_cards = []
+for index, (name, health, urgent_limit, watch_limit) in enumerate(service_items, start=1):
+    if health < urgent_limit:
+        status_class, status_text = "urgent", "INSPECT SOON"
+        detail = f"{health:.1f}% ESTIMATED LIFE REMAINS"
+    elif health < watch_limit:
+        status_class, status_text = "watch", "PLAN / MONITOR"
+        detail = f"{health:.1f}% ESTIMATED LIFE REMAINS"
+    else:
+        status_class, status_text = "good", "WITHIN RANGE"
+        detail = f"{health:.1f}% ESTIMATED LIFE REMAINS"
+    service_cards.append(
+        f"""
+        <article class="service-card {status_class}">
+            <div class="monitor-micro-label">{status_text} / SERVICE {index:02d}</div>
+            <h3>{name}</h3>
+            <p>{detail}</p>
+        </article>
+        """.replace("\n", "")
+    )
+
+st.markdown(
+    f"""
+    <div class="monitor-section-heading">
+        <span>Upcoming Service Reminders</span>
+        <span class="monitor-section-count">{len(service_cards):02d}</span>
+    </div>
+    <div class="monitor-note">
+        Estimated from logged trips only; not a maintenance schedule or physical inspection.
+    </div>
+    <div class="service-grid">{''.join(service_cards)}</div>
+    """,
+    unsafe_allow_html=True,
+)
+
+average_multiplier = (
+    state.total_effective_miles / state.total_actual_miles
+    if state.total_actual_miles else 1.0
+)
+component_items = [
+    {
+        "title": "Engine Oil Quality",
+        "value": state.oil_life_pct,
+        "left_label": "Life remaining",
+        "left_value": f"{state.oil_life_pct:.1f}%",
+        "right_label": "Model baseline",
+        "right_value": f"{model_config.component_baselines_miles['oil']:,.0f} mi",
+        "accent": "#00bfea",
+        "axis": "OIL / CONDITION",
+        "icon": (
+            '<svg class="component-icon" viewBox="0 0 64 64" fill="none" '
+            'aria-hidden="true"><path d="M32 7C24 19 14 29 14 41a18 18 0 0 0 36 0C50 29 40 19 32 7Z" '
+            'stroke="currentColor" stroke-width="2.5"/><path d="M23 42c0 5 4 9 9 9" '
+            'stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>'
+        ),
+    },
+    {
+        "title": "Brake Pad Health",
+        "value": state.brake_pad_pct,
+        "left_label": "Pad health",
+        "left_value": f"{state.brake_pad_pct:.1f}%",
+        "right_label": "Actual miles",
+        "right_value": f"{state.total_actual_miles:,.0f} mi",
+        "accent": "#ffd400",
+        "axis": "BRAKING / WEAR",
+        "icon": (
+            '<svg class="component-icon" viewBox="0 0 64 64" fill="none" '
+            'aria-hidden="true"><circle cx="32" cy="32" r="23" stroke="currentColor" '
+            'stroke-width="2.5"/><circle cx="32" cy="32" r="12" stroke="currentColor" '
+            'stroke-width="2"/><circle cx="32" cy="32" r="3" fill="currentColor"/></svg>'
+        ),
+    },
+    {
+        "title": "Tire Tread Health",
+        "value": state.tire_tread_pct,
+        "left_label": "Tread health",
+        "left_value": f"{state.tire_tread_pct:.1f}%",
+        "right_label": "Effective miles",
+        "right_value": f"{state.total_effective_miles:,.0f} mi",
+        "accent": "#00bfea",
+        "axis": "TIRES / TRACTION",
+        "icon": (
+            '<svg class="component-icon" viewBox="0 0 64 64" fill="none" '
+            'aria-hidden="true"><circle cx="32" cy="32" r="23" stroke="currentColor" '
+            'stroke-width="7"/><circle cx="32" cy="32" r="11" stroke="currentColor" '
+            'stroke-width="2"/><path d="M32 9v8m0 30v8M9 32h8m30 0h8M16 16l6 6m20 20 6 6m0-32-6 6m-20 20-6 6" '
+            'stroke="currentColor" stroke-width="2"/></svg>'
+        ),
+    },
+    {
+        "title": "Driving Profile",
+        "value": min(100.0, average_multiplier / 3.0 * 100.0),
+        "left_label": "Average wear factor",
+        "left_value": f"{average_multiplier:.2f}x",
+        "right_label": "Trips logged",
+        "right_value": f"{len(df):02d}",
+        "accent": "#e6007e",
+        "axis": "TRIP / SEVERITY",
+        "icon": (
+            '<svg class="component-icon" viewBox="0 0 64 64" fill="none" '
+            'aria-hidden="true"><path d="M9 49h46M12 43l12-13 9 7 18-21" '
+            'stroke="currentColor" stroke-width="2.5" stroke-linecap="square" '
+            'stroke-linejoin="miter"/><path d="M42 16h9v9" stroke="currentColor" '
+            'stroke-width="2.5"/></svg>'
+        ),
+    },
+]
+component_cards = []
+for item in component_items:
+    progress_width = max(0.0, min(100.0, item["value"]))
+    component_cards.append(
+        f"""
+        <article class="component-card">
+            <div class="component-visual" style="--component-accent:{item['accent']}">
+                <span class="component-marker"></span>
+                {item['icon']}
+                <span class="component-axis-label">{item['axis']}</span>
+            </div>
+            <div class="component-info">
+                <h3>{item['title']}</h3>
+                <div class="component-data">
+                    <div><span>{item['left_label']}</span><strong>{item['left_value']}</strong></div>
+                    <div><span>{item['right_label']}</span><strong>{item['right_value']}</strong></div>
+                </div>
+                <div class="monitor-progress" style="--component-accent:{item['accent']}">
+                    <span style="width:{progress_width:.1f}%"></span>
+                </div>
+            </div>
+        </article>
+        """.replace("\n", "")
+    )
+
+st.markdown(
+    f"""
+    <div class="monitor-section-heading">
+        <span>Component Wear Status</span>
+        <span class="monitor-section-count">{len(component_cards):02d} TOTAL</span>
+    </div>
+    <div class="component-grid">{''.join(component_cards)}</div>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown('<div class="monitor-divider"></div>', unsafe_allow_html=True)
 
 # --- Week 3: 5,000-Mile Trend Chart & Advisory Cards ---
 left_col, right_col = st.columns([1.45, 1.0])
@@ -551,7 +1064,14 @@ with left_col:
                     scale=alt.Scale(domain=[0, 100], nice=False),
                     axis=alt.Axis(title="Component health (%)"),
                 ),
-                color=alt.Color("Component:N", title="Component"),
+                color=alt.Color(
+                    "Component:N",
+                    title="Component",
+                    scale=alt.Scale(
+                        domain=["Engine Oil (%)", "Brake Pads (%)", "Tire Tread (%)"],
+                        range=["#00bfea", "#ffd400", "#e6007e"],
+                    ),
+                ),
             )
         )
         st.altair_chart(
@@ -579,7 +1099,10 @@ with right_col:
 st.divider()
 
 # --- AI Maintenance Chat ---
-st.subheader("Ask the AI Maintenance Assistant")
+st.markdown(
+    '<div class="monitor-section-heading"><span>RoadReady AI Assistant</span></div>',
+    unsafe_allow_html=True,
+)
 st.caption(
     "Ask about the dashboard estimates or general maintenance concepts. "
     "This is not a vehicle diagnosis."
@@ -743,6 +1266,15 @@ with st.expander("Generate a one-time AI summary"):
 st.divider()
 
 # --- Trip History ---
+st.markdown(
+    f"""
+    <div class="monitor-section-heading">
+        <span>Trip Log History</span>
+        <span class="monitor-section-count">{len(df):02d} ENTRIES</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 if advanced_mode:
     st.download_button(
         label="Export Trip Log CSV",
@@ -750,9 +1282,14 @@ if advanced_mode:
         file_name="vehicle_trips.csv",
         mime="text/csv",
     )
+
+if df.empty:
+    st.info("Your trip history will appear here after you log a drive.")
 else:
-    st.subheader("Recent Trips")
-    if df.empty:
-        st.info("Your trip history will appear here after you log a drive.")
-    else:
-        st.dataframe(df.tail(5), use_container_width=True, hide_index=True)
+    history_df = df.tail(12).rename(columns={
+        "date": "Date",
+        "miles": "Miles",
+        "trip_type": "Trip type",
+        "condition": "Driving condition",
+    })
+    st.dataframe(history_df, use_container_width=True, hide_index=True)
