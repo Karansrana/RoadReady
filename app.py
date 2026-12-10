@@ -113,11 +113,12 @@ st.markdown(
         background: linear-gradient(100deg, #f7f7f5 15%, #c5f8ff 58%, #00bfea 100%);
         background-clip: text;
         color: transparent;
-        font-family: "Aptos Display", "Segoe UI Variable Display", "Inter", "Segoe UI", sans-serif;
-        font-size: clamp(2.2rem, 5vw, 4rem);
-        font-weight: 750;
-        letter-spacing: -0.045em;
-        line-height: 1.08;
+        font-family: "Bodoni Moda", serif;
+        font-size: clamp(2.2rem, 6vw, 4.8rem);
+        font-weight: 400;
+        letter-spacing: 0.13em;
+        line-height: 1;
+        text-transform: uppercase;
     }
 
     .monitor-metadata {
@@ -429,9 +430,19 @@ hero_image_data = base64.b64encode(
 scroll_image_data = base64.b64encode(
     (static_assets / "roadready-scroll.jpg").read_bytes()
 ).decode("ascii")
+title_font_data = base64.b64encode(
+    (static_assets / "bodoni-moda-regular-latin.woff2").read_bytes()
+).decode("ascii")
 st.markdown(
     f"""
     <style>
+    @font-face {{
+        font-family: "Bodoni Moda";
+        src: url("data:font/woff2;base64,{title_font_data}") format("woff2");
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+    }}
     :root {{
         --monitor-hero-image: url("data:image/jpeg;base64,{hero_image_data}");
         --monitor-scroll-image: url("data:image/jpeg;base64,{scroll_image_data}");
@@ -949,7 +960,7 @@ with monitor_header_slot.container():
     st.markdown(
         f"""
         <header class="monitor-header">
-            <div class="monitor-title">Vehicle Component Monitor</div>
+            <div class="monitor-title">RoadReady</div>
             <div class="monitor-metadata">
                 <span><b>Vehicle:</b> {vehicle_name}</span>
                 <span><b>Trips:</b> {len(df):02d}</span>
