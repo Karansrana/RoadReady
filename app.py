@@ -80,9 +80,9 @@ st.markdown(
         padding: 1.6rem 1.5rem 1.3rem;
         border: 1px solid var(--monitor-border);
         background: #070707;
+        text-align: center;
     }
 
-    .monitor-overline,
     .monitor-metadata,
     .monitor-section-heading,
     .monitor-micro-label {
@@ -92,24 +92,22 @@ st.markdown(
         text-transform: uppercase;
     }
 
-    .monitor-overline {
-        margin-bottom: 0.45rem;
-        color: var(--monitor-cyan);
-        font-size: 0.68rem;
-    }
-
     .monitor-title {
-        color: #f7f7f5;
-        font-size: clamp(2rem, 4.5vw, 3.8rem);
-        font-weight: 900;
-        letter-spacing: -0.035em;
-        line-height: 1;
-        text-transform: uppercase;
+        display: inline-block;
+        background: linear-gradient(100deg, #f7f7f5 15%, #c5f8ff 58%, #00bfea 100%);
+        background-clip: text;
+        color: transparent;
+        font-family: "Aptos Display", "Segoe UI Variable Display", "Inter", "Segoe UI", sans-serif;
+        font-size: clamp(2.2rem, 5vw, 4rem);
+        font-weight: 750;
+        letter-spacing: -0.045em;
+        line-height: 1.08;
     }
 
     .monitor-metadata {
         display: flex;
         flex-wrap: wrap;
+        justify-content: center;
         gap: 0.65rem 2rem;
         margin-top: 0.9rem;
         color: #929292;
@@ -649,6 +647,23 @@ with trip_controls_slot.container(border=True, key="trip-controls-panel"):
             st.session_state.trip_editor_revision += 1
             st.rerun()
 
+    with st.expander("Demo data tools"):
+        st.caption(
+            "Demo trips are artificial. Loading them replaces the current trip log; "
+            "clearing removes all trips from this session."
+        )
+        demo_columns = st.columns(2)
+        with demo_columns[0]:
+            if st.button("Load Demo Data"):
+                st.session_state.trips_df = get_default_sample_df()
+                st.session_state.trip_editor_revision += 1
+                st.rerun()
+        with demo_columns[1]:
+            if st.button("Clear Trip Log", type="secondary"):
+                st.session_state.trips_df = get_empty_trip_df()
+                st.session_state.trip_editor_revision += 1
+                st.rerun()
+
     if advanced_mode:
         with st.expander("Advanced trip controls", expanded=False):
             uploaded = st.file_uploader("Import Trip Log CSV", type=["csv"])
@@ -756,18 +771,6 @@ with trip_controls_slot.container(border=True, key="trip-controls-panel"):
                 except (TypeError, ValueError) as exc:
                     st.error(f"Invalid wear-model settings: {exc}")
                     st.stop()
-
-            reset_columns = st.columns(2)
-            with reset_columns[0]:
-                if st.button("Reset to Sample Data"):
-                    st.session_state.trips_df = get_default_sample_df()
-                    st.session_state.trip_editor_revision += 1
-                    st.rerun()
-            with reset_columns[1]:
-                if st.button("Clear All Trips", type="secondary"):
-                    st.session_state.trips_df = get_empty_trip_df()
-                    st.session_state.trip_editor_revision += 1
-                    st.rerun()
 
 # --- Sidebar: optional AI and vehicle settings ---
 with st.sidebar:
@@ -907,7 +910,6 @@ with monitor_header_slot.container():
     st.markdown(
         f"""
         <header class="monitor-header">
-            <div class="monitor-overline">ROADREADY / VEHICLE CARE SYSTEM</div>
             <div class="monitor-title">Vehicle Component Monitor</div>
             <div class="monitor-metadata">
                 <span><b>Vehicle:</b> {vehicle_name}</span>
