@@ -50,6 +50,34 @@ def test_trip_form_adds_a_simple_trip():
     assert trip["condition"] == "normal"
 
 
+def test_demo_data_can_be_loaded_and_cleared_in_simple_mode():
+    app_path = Path(__file__).with_name("app.py")
+    app = AppTest.from_file(str(app_path)).run(timeout=20)
+
+    assert not app.exception
+    assert not app.toggle[0].value
+    next(widget for widget in app.button if widget.label == "Load Demo Data").click()
+    app.run(timeout=20)
+
+    assert not app.exception
+    demo_trips = app.session_state["trips_df"]
+    assert len(demo_trips) >= 40
+    assert demo_trips["miles"].sum() >= 5400
+    assert set(demo_trips["trip_type"]) <= {"city", "highway", "mixed"}
+    assert set(demo_trips["condition"]) <= {
+        "normal",
+        "aggressive",
+        "towing_mountain",
+        "wet_rough",
+    }
+
+    next(widget for widget in app.button if widget.label == "Clear Trip Log").click()
+    app.run(timeout=20)
+
+    assert not app.exception
+    assert app.session_state["trips_df"].empty
+
+
 def test_user_can_set_and_remove_groq_key_for_session():
     app_path = Path(__file__).with_name("app.py")
     app = AppTest.from_file(str(app_path)).run(timeout=20)

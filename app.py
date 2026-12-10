@@ -649,6 +649,23 @@ with trip_controls_slot.container(border=True, key="trip-controls-panel"):
             st.session_state.trip_editor_revision += 1
             st.rerun()
 
+    with st.expander("Demo data tools"):
+        st.caption(
+            "Demo trips are artificial. Loading them replaces the current trip log; "
+            "clearing removes all trips from this session."
+        )
+        demo_columns = st.columns(2)
+        with demo_columns[0]:
+            if st.button("Load Demo Data"):
+                st.session_state.trips_df = get_default_sample_df()
+                st.session_state.trip_editor_revision += 1
+                st.rerun()
+        with demo_columns[1]:
+            if st.button("Clear Trip Log", type="secondary"):
+                st.session_state.trips_df = get_empty_trip_df()
+                st.session_state.trip_editor_revision += 1
+                st.rerun()
+
     if advanced_mode:
         with st.expander("Advanced trip controls", expanded=False):
             uploaded = st.file_uploader("Import Trip Log CSV", type=["csv"])
@@ -756,18 +773,6 @@ with trip_controls_slot.container(border=True, key="trip-controls-panel"):
                 except (TypeError, ValueError) as exc:
                     st.error(f"Invalid wear-model settings: {exc}")
                     st.stop()
-
-            reset_columns = st.columns(2)
-            with reset_columns[0]:
-                if st.button("Reset to Sample Data"):
-                    st.session_state.trips_df = get_default_sample_df()
-                    st.session_state.trip_editor_revision += 1
-                    st.rerun()
-            with reset_columns[1]:
-                if st.button("Clear All Trips", type="secondary"):
-                    st.session_state.trips_df = get_empty_trip_df()
-                    st.session_state.trip_editor_revision += 1
-                    st.rerun()
 
 # --- Sidebar: optional AI and vehicle settings ---
 with st.sidebar:

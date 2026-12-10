@@ -43,7 +43,7 @@ py -3 -m streamlit run app.py
 
 Open the local URL printed by Streamlit. The app starts in Simple mode with an empty trip history. Log trips in the dashboard's Trip Log panel; Simple mode assumes mixed driving and normal conditions. Turn on Advanced mode from that same panel to show the detailed controls below.
 
-Advanced mode provides CSV import/export, an editable trip table, detailed trip type and driving-condition entry, and adjustable wear-model assumptions. CSV import and wear-model settings are under Advanced trip controls in the Trip Log panel. The mode preference is stored in a browser cookie on that device; trip data itself remains in the current Streamlit session. Use `sample_trips.csv` with the CSV importer or choose Reset to Sample Data in Advanced trip controls.
+Advanced mode provides CSV import/export, an editable trip table, detailed trip type and driving-condition entry, and adjustable wear-model assumptions. CSV import and wear-model settings are under Advanced trip controls in the Trip Log panel. Use Demo data tools in the same panel to load artificial trips for a demo or clear the current session's trip log; loading demo data replaces the existing log. The mode preference is stored in a browser cookie on that device; trip data itself remains in the current Streamlit session. You can also use `sample_trips.csv` with the CSV importer.
 
 CSV columns:
 
