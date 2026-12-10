@@ -1,7 +1,9 @@
+import base64
 import hashlib
 import html
 import json
 from datetime import date
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
@@ -42,8 +44,17 @@ st.markdown(
 
     .stApp,
     [data-testid="stAppViewContainer"] {
-        background: var(--monitor-bg);
         color: #f4f4f2;
+    }
+
+    [data-testid="stAppViewContainer"] {
+        background-color: var(--monitor-bg);
+        background-image:
+            linear-gradient(rgba(5, 5, 5, 0.67), rgba(5, 5, 5, 0.78)),
+            var(--monitor-scroll-image);
+        background-position: center;
+        background-size: cover;
+        background-attachment: fixed;
     }
 
     [data-testid="stHeader"] {
@@ -79,7 +90,12 @@ st.markdown(
         margin: 0 0 1.1rem;
         padding: 1.6rem 1.5rem 1.3rem;
         border: 1px solid var(--monitor-border);
-        background: #070707;
+        background-color: #070707;
+        background-image:
+            linear-gradient(rgba(5, 5, 5, 0.58), rgba(5, 5, 5, 0.78)),
+            var(--monitor-hero-image);
+        background-position: center 55%;
+        background-size: cover;
         text-align: center;
     }
 
@@ -385,6 +401,10 @@ st.markdown(
             padding: 0.8rem 0.75rem 3rem;
         }
 
+        [data-testid="stAppViewContainer"] {
+            background-attachment: scroll;
+        }
+
         .monitor-header {
             padding: 1.1rem 0.9rem;
         }
@@ -397,6 +417,25 @@ st.markdown(
             grid-template-columns: 1fr 1fr;
         }
     }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+static_assets = Path(__file__).resolve().parent / "static"
+hero_image_data = base64.b64encode(
+    (static_assets / "roadready-hero.jpg").read_bytes()
+).decode("ascii")
+scroll_image_data = base64.b64encode(
+    (static_assets / "roadready-scroll.jpg").read_bytes()
+).decode("ascii")
+st.markdown(
+    f"""
+    <style>
+    :root {{
+        --monitor-hero-image: url("data:image/jpeg;base64,{hero_image_data}");
+        --monitor-scroll-image: url("data:image/jpeg;base64,{scroll_image_data}");
+    }}
     </style>
     """,
     unsafe_allow_html=True,
